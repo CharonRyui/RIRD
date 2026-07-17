@@ -113,10 +113,6 @@ impl RepoTracker {
         })
     }
 
-    pub fn set_interval(&mut self, interval: Duration) {
-        self.interval = interval
-    }
-
     async fn get_remote_branch_hash(&self) -> Result<String> {
         let output = self
             .run_ls_remote_cmd(&[self.remote_repo_url.as_str(), &self.remote_branch])
@@ -156,15 +152,9 @@ impl RepoTracker {
             {
                 if remote_hash != local_hash {
                     if let Ok(_) = self
-                        .run_local_git_cmd(&[
-                            "fetch",
-                            self.remote_repo_url.as_str(),
-                            &self.remote_branch,
-                        ])
+                        .run_git_fetch_cmd(&[self.remote_repo_url.as_str(), &self.remote_branch])
                         .await
-                        && let Ok(_) = self
-                            .run_git_rev_parse_cmd(&["reset", "--hard", "FETCH_HEAD"])
-                            .await
+                        && let Ok(_) = self.run_git_hard_reset_cmd(&["FETCH_HEAD"]).await
                     {
                     } else {
                         // TODO: Warn fail to fetch here
@@ -199,6 +189,16 @@ impl RepoTracker {
 
     async fn run_git_rev_parse_cmd(&self, args: &[&str]) -> Result<Output> {
         let args = [&["rev-parse"], args].concat();
+        self.run_local_git_cmd(&args).await
+    }
+
+    async fn run_git_hard_reset_cmd(&self, args: &[&str]) -> Result<Output> {
+        let args = [&["reset", "--hard"], args].concat();
+        self.run_local_git_cmd(&args).await
+    }
+
+    async fn run_git_fetch_cmd(&self, args: &[&str]) -> Result<Output> {
+        let args = [&["fetch"], args].concat();
         self.run_local_git_cmd(&args).await
     }
 
