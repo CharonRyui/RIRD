@@ -144,10 +144,17 @@ impl RepoTracker {
         let handle = Handle::current();
         let cloned_remote_repo_url = remote_repo_url.clone();
         handle.block_on(async move {
-            let (res_local, res_remote) = tokio::join!(
-                Self::check_local_git_branch(local_repo_path, local_branch),
-                Self::check_remote_git_branch(&cloned_remote_repo_url, remote_branch)
-            );
+            let (res_local, res_remote) = if local_repo_path.is_dir() {
+                tokio::join!(
+                    Self::check_local_git_branch(local_repo_path, local_branch),
+                    Self::check_remote_git_branch(&cloned_remote_repo_url, remote_branch)
+                )
+            } else {
+                tokio::join!(
+                    Self::clone_to_local(&cloned_remote_repo_url, local_repo_path, local_branch),
+                    Self::check_remote_git_branch(&cloned_remote_repo_url, remote_branch)
+                )
+            };
             res_local.and(res_remote)
         })?;
 
@@ -293,8 +300,30 @@ impl RepoTracker {
         self.run_local_git_cmd(&args).await
     }
 
+    async fn clone_to_local(
+        remote_repo_url: &Url,
+        local_repo_path: &Path,
+        local_branch: &str,
+    ) -> Result<()> {
+        let output = Command::new("git")
+            .args([
+                "clone",
+                "-b",
+                local_branch,
+                remote_repo_url.as_str(),
+                &local_repo_path.to_string_lossy(),
+            ])
+            .stderr(Stdio::piped())
+            .output()
+            .await?;
+        if !output.status.success() {
+            bail!("fail to clone: {}", String::from_utf8_lossy(&output.stderr))
+        }
+        Ok(())
+    }
+
     async fn check_local_git_branch(local_repo_path: &Path, local_branch: &str) -> Result<()> {
-        let cmd = Command::new("git")
+        let output = Command::new("git")
             .current_dir(local_repo_path)
             .stderr(Stdio::piped())
             .args([
@@ -302,8 +331,8 @@ impl RepoTracker {
                 "--verify",
                 &format!("refs/heads/{}", local_branch),
             ])
-            .spawn()?;
-        let output = cmd.wait_with_output().await?;
+            .output()
+            .await?;
         if !output.status.success() {
             bail!("git invalid: {}", String::from_utf8_lossy(&output.stderr))
         }
