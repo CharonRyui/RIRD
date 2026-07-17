@@ -5,12 +5,7 @@ use std::{
 };
 
 use anyhow::{Result, anyhow, bail};
-use tokio::{
-    process::Command,
-    runtime::Handle,
-    sync::Mutex,
-    time::{MissedTickBehavior, interval},
-};
+use tokio::{process::Command, runtime::Handle, sync::Mutex};
 use url::Url;
 
 pub enum RepoAuth {
@@ -215,46 +210,45 @@ impl RepoTracker {
         Ok(hash_part)
     }
 
-    pub async fn start_poll_remote(&self) {
-        let mut ticker = interval(self.interval);
-        ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        loop {
-            ticker.tick().await;
-            if let (Ok(remote_hash), Ok(local_hash)) =
-                tokio::join!(self.get_remote_branch_hash(), self.get_local_branch_hash())
-            {
-                if remote_hash != local_hash {
-                    for op in &self.before_fetch {
-                        let res = op.execute().await;
-                        // TODO: handle output
-                    }
-                    *self.track_stage.lock().await = RepoTrackStage::Fetching;
-                    if let Ok(_) = self
-                        .run_git_fetch_cmd(&[self.remote_repo_url.as_str(), &self.remote_branch])
-                        .await
-                        && let Ok(_) = self.run_git_hard_reset_cmd(&["FETCH_HEAD"]).await
-                    {
-                        for op in &self.before_build {
-                            let res = op.execute().await;
-                            // TODO: handle output
-                        }
-                        *self.track_stage.lock().await = RepoTrackStage::Building;
-                        if let Some(build_op) = &self.build_cmd {
-                            let res = build_op.execute().await;
-                            // TODO: handle output
-                        }
-                        for op in &self.post_build {
-                            let res = op.execute().await;
-                            // TODO: handle output
-                        }
-                        *self.track_stage.lock().await = RepoTrackStage::Polling;
-                    } else {
-                        // TODO: Warn fail to fetch here
-                    }
-                }
-            } else {
-                // TODO: Warning fail to get remote hash here
+    async fn run_operations(&self) {
+        for op in &self.before_fetch {
+            let res = op.execute().await;
+            // TODO: handle output
+        }
+        *self.track_stage.lock().await = RepoTrackStage::Fetching;
+        if let Ok(_) = self
+            .run_git_fetch_cmd(&[self.remote_repo_url.as_str(), &self.remote_branch])
+            .await
+            && let Ok(_) = self.run_git_hard_reset_cmd(&["FETCH_HEAD"]).await
+        {
+            for op in &self.before_build {
+                let res = op.execute().await;
+                // TODO: handle output
             }
+            *self.track_stage.lock().await = RepoTrackStage::Building;
+            if let Some(build_op) = &self.build_cmd {
+                let res = build_op.execute().await;
+                // TODO: handle output
+            }
+            for op in &self.post_build {
+                let res = op.execute().await;
+                // TODO: handle output
+            }
+            *self.track_stage.lock().await = RepoTrackStage::Polling;
+        } else {
+            // TODO: Warn fail to fetch here
+        }
+    }
+
+    pub async fn poll_once(&self) {
+        if let (Ok(remote_hash), Ok(local_hash)) =
+            tokio::join!(self.get_remote_branch_hash(), self.get_local_branch_hash())
+        {
+            if remote_hash != local_hash {
+                self.run_operations().await;
+            }
+        } else {
+            // TODO: Warning fail to get remote hash here
         }
     }
 
