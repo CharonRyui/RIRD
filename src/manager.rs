@@ -1,0 +1,27 @@
+use anyhow::Result;
+use std::{collections::HashMap, sync::Arc};
+use tokio::sync::mpsc;
+
+use crate::tracker::RepoTracker;
+
+pub struct RepoTrackManager {
+    trackers: HashMap<u32, Arc<RepoTracker>>,
+}
+
+impl RepoTrackManager {
+    pub async fn run(&mut self) -> Result<()> {
+        let (tx, mut rx) = mpsc::channel(1);
+
+        for (&id, tracker) in &self.trackers {
+            let tx = tx.clone();
+            let tracker = tracker.clone();
+            tokio::spawn(async move { tracker.spawn_ticker_loop(id, tx).await });
+        }
+
+        while let Some(id) = rx.recv().await {
+            let tracker = self.trackers.get(&id).unwrap();
+            tracker.poll_once().await;
+        }
+        Ok(())
+    }
+}
