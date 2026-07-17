@@ -8,6 +8,7 @@ use anyhow::{Result, anyhow, bail};
 use tokio::{
     process::Command,
     runtime::Handle,
+    sync::Mutex,
     time::{MissedTickBehavior, interval},
 };
 use url::Url;
@@ -22,12 +23,61 @@ pub enum RepoAuth {
     },
 }
 
+pub enum BuiltinOperation {}
+
+pub struct CustomOperation {
+    name: String,
+    cmd: String,
+}
+
+pub enum RepoOperation {
+    Builtin(BuiltinOperation),
+    Custom(CustomOperation),
+}
+
+pub enum RepoTrackStage {
+    Polling,
+    Fetching,
+    Building,
+}
+
 pub struct RepoTracker {
     remote_repo_url: Url,
     remote_branch: String,
     interval: Duration,
     local_repo_path: PathBuf,
     local_branch: String,
+
+    track_stage: Mutex<RepoTrackStage>,
+    before_fetch: Vec<RepoOperation>,
+    build_cmd: Option<RepoOperation>,
+    before_build: Vec<RepoOperation>,
+    post_build: Vec<RepoOperation>,
+}
+
+impl RepoOperation {
+    async fn execute(&self) -> Result<Output> {
+        match self {
+            RepoOperation::Builtin(builtin_operation) => {
+                todo!()
+            }
+            RepoOperation::Custom(custom_operation) => {
+                let mut cmd_parts = custom_operation.cmd.split_whitespace();
+                if let Some(cmd) = cmd_parts.next() {
+                    let output = Command::new(cmd)
+                        .args(cmd_parts)
+                        .stderr(Stdio::piped())
+                        .stdout(Stdio::piped())
+                        .output()
+                        .await?;
+                    Ok(output)
+                } else {
+                    // TODO: warn empty operation cmd
+                    todo!()
+                }
+            }
+        }
+    }
 }
 
 impl RepoAuth {
@@ -110,7 +160,30 @@ impl RepoTracker {
             local_repo_path,
             local_branch,
             interval,
+            track_stage: Mutex::new(RepoTrackStage::Polling),
+            before_build: Vec::new(),
+            before_fetch: Vec::new(),
+            post_build: Vec::new(),
+            build_cmd: None,
         })
+    }
+
+    pub fn set_post_build(&mut self, ops: Vec<RepoOperation>) {
+        self.post_build = ops;
+    }
+
+    pub fn set_before_fetch(&mut self, ops: Vec<RepoOperation>) {
+        self.before_fetch = ops;
+    }
+
+    pub fn set_before_build(&mut self, ops: Vec<RepoOperation>) {
+        self.before_build = ops;
+    }
+
+    pub fn set_build_cmd(&mut self, cmd: &str) {
+        let cmd = cmd.to_string();
+        let name = "__build_stage_builtin_stage".to_string();
+        self.build_cmd = Some(RepoOperation::Custom(CustomOperation { name, cmd }));
     }
 
     async fn get_remote_branch_hash(&self) -> Result<String> {
@@ -151,11 +224,30 @@ impl RepoTracker {
                 tokio::join!(self.get_remote_branch_hash(), self.get_local_branch_hash())
             {
                 if remote_hash != local_hash {
+                    for op in &self.before_fetch {
+                        let res = op.execute().await;
+                        // TODO: handle output
+                    }
+                    *self.track_stage.lock().await = RepoTrackStage::Fetching;
                     if let Ok(_) = self
                         .run_git_fetch_cmd(&[self.remote_repo_url.as_str(), &self.remote_branch])
                         .await
                         && let Ok(_) = self.run_git_hard_reset_cmd(&["FETCH_HEAD"]).await
                     {
+                        for op in &self.before_build {
+                            let res = op.execute().await;
+                            // TODO: handle output
+                        }
+                        *self.track_stage.lock().await = RepoTrackStage::Building;
+                        if let Some(build_op) = &self.build_cmd {
+                            let res = build_op.execute().await;
+                            // TODO: handle output
+                        }
+                        for op in &self.post_build {
+                            let res = op.execute().await;
+                            // TODO: handle output
+                        }
+                        *self.track_stage.lock().await = RepoTrackStage::Polling;
                     } else {
                         // TODO: Warn fail to fetch here
                     }

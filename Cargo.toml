@@ -7,5 +7,5 @@ edition = "2024"
 anyhow = "1.0.103"
 clap = "4.6.2"
 serde = "1.0.228"
-tokio = { version = "1.52.4", features = ["macros", "process", "rt", "time"] }
+tokio = { version = "1.52.4", features = ["macros", "process", "rt", "sync", "time"] }
 url = "2.5.8"
