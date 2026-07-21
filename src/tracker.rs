@@ -79,6 +79,12 @@ impl RepoOperation {
                         .args(cmd_parts)
                         .stderr(Stdio::piped())
                         .stdout(Stdio::piped())
+                        .current_dir(
+                            custom_operation
+                                .cwd
+                                .clone()
+                                .unwrap_or_else(|| PathBuf::from(".")),
+                        )
                         .output()
                         .await?;
                     Ok(output)
