@@ -9,6 +9,15 @@ pub struct RepoTrackManager {
 }
 
 impl RepoTrackManager {
+    pub fn new(trackers: Vec<RepoTracker>) -> Self {
+        let trackers = trackers
+            .into_iter()
+            .enumerate()
+            .map(|(i, tracker)| (i as u32, Arc::new(tracker)))
+            .collect();
+        Self { trackers }
+    }
+
     pub async fn run(&mut self) -> Result<()> {
         let (tx, mut rx) = mpsc::channel(1);
 
