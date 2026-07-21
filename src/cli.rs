@@ -38,7 +38,11 @@ pub async fn run_cli() -> Result<()> {
     };
 
     let manager = RepoTrackManager::new(trackers);
-    manager.run().await?;
+    manager.run_once().await?;
+
+    if !cmd.once {
+        manager.run().await?;
+    }
 
     Ok(())
 }

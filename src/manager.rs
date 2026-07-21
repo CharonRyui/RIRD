@@ -18,6 +18,13 @@ impl RepoTrackManager {
         Self { trackers }
     }
 
+    pub async fn run_once(&self) -> Result<()> {
+        for tracker in self.trackers.values() {
+            tracker.poll_once().await;
+        }
+        Ok(())
+    }
+
     pub async fn run(&self) -> Result<()> {
         let (tx, mut rx) = mpsc::channel(1);
 
