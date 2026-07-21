@@ -18,7 +18,7 @@ impl RepoTrackManager {
         Self { trackers }
     }
 
-    pub async fn run(&mut self) -> Result<()> {
+    pub async fn run(&self) -> Result<()> {
         let (tx, mut rx) = mpsc::channel(1);
 
         for (&id, tracker) in &self.trackers {
