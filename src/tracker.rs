@@ -224,7 +224,7 @@ impl RepoTracker {
     async fn run_operations(&self) {
         for op in &self.before_fetch {
             let res = op.execute().await;
-            warn_execution_error(res);
+            warn_execution_error_if_fail(&res);
         }
         *self.track_stage.lock().await = RepoTrackStage::Fetching;
         if let Ok(_) = self
@@ -234,16 +234,19 @@ impl RepoTracker {
         {
             for op in &self.before_build {
                 let res = op.execute().await;
-                warn_execution_error(res);
+                warn_execution_error_if_fail(&res);
             }
             *self.track_stage.lock().await = RepoTrackStage::Building;
             if let Some(build_op) = &self.build_cmd {
                 let res = build_op.execute().await;
-                warn_execution_error(res);
-            }
-            for op in &self.post_build {
-                let res = op.execute().await;
-                warn_execution_error(res);
+                warn_execution_error_if_fail(&res);
+
+                if let Ok(_) = res {
+                    for op in &self.post_build {
+                        let res = op.execute().await;
+                        warn_execution_error_if_fail(&res);
+                    }
+                }
             }
             *self.track_stage.lock().await = RepoTrackStage::Polling;
         } else {
@@ -358,8 +361,8 @@ impl RepoTracker {
     }
 }
 
-fn warn_execution_error(res: Result<Output>) {
-    if let Ok(output) = &res {
+fn warn_execution_error_if_fail(res: &Result<Output>) {
+    if let Ok(output) = res {
         if !output.status.success() {
             warn!(
                 "execute return error code {}, stderr:\n{}",
