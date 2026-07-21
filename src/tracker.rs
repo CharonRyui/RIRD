@@ -271,7 +271,11 @@ impl RepoTracker {
             .current_dir(&self.local_repo_path)
             .output()
             .await?;
-        Ok(output)
+        if output.status.success() {
+            Ok(output)
+        } else {
+            bail!("fail to run git command with args: {:?}", args)
+        }
     }
 
     fn get_hash_part_from_ls_remote_output(&self, output: &str) -> Result<String> {
