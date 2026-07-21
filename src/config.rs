@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use url::Url;
 
-use crate::tracker::RepoOperation;
+use crate::tracker::{RepoAuth, RepoOperation, RepoTracker};
 
 #[derive(Debug, Deserialize)]
 pub struct RirdConfig {
@@ -16,6 +16,8 @@ pub struct TrackerConfig {
     remote_branch: String,
     local: PathBuf,
     local_branch: String,
+
+    auth: Option<RepoAuth>,
 
     interval_secs: f64,
 
@@ -46,6 +48,8 @@ mod tests {
         local = "some/"
         local_branch = "main"
         interval_secs = 15.5
+
+        auth = { type = "access_token", username = "test", password = "test-password" }
 
         build_cmd = { type = "builtin", name = "backup" }
 

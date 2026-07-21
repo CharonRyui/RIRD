@@ -14,6 +14,8 @@ use tokio::{
 };
 use url::Url;
 
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum RepoAuth {
     Ssh {
         key_path: PathBuf,
