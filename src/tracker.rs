@@ -5,6 +5,7 @@ use std::{
 };
 
 use anyhow::{Result, anyhow, bail};
+use serde::Deserialize;
 use tokio::{
     process::Command,
     runtime::Handle,
@@ -23,13 +24,21 @@ pub enum RepoAuth {
     },
 }
 
-pub enum BuiltinOperation {}
-
-pub struct CustomOperation {
-    name: String,
-    cmd: String,
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "name", rename_all = "snake_case")]
+pub enum BuiltinOperation {
+    Backup,
 }
 
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+pub struct CustomOperation {
+    pub name: String,
+    pub cmd: String,
+    pub cwd: Option<PathBuf>,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum RepoOperation {
     Builtin(BuiltinOperation),
     Custom(CustomOperation),
@@ -187,10 +196,11 @@ impl RepoTracker {
         self.before_build = ops;
     }
 
-    pub fn set_build_cmd(&mut self, cmd: &str) {
+    pub fn set_build_cmd(&mut self, cmd: &str, cwd: &Path) {
         let cmd = cmd.to_string();
+        let cwd = Some(cwd.to_path_buf());
         let name = "__build_stage_builtin_stage".to_string();
-        self.build_cmd = Some(RepoOperation::Custom(CustomOperation { name, cmd }));
+        self.build_cmd = Some(RepoOperation::Custom(CustomOperation { name, cmd, cwd }));
     }
 
     async fn get_remote_branch_hash(&self) -> Result<String> {

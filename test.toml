@@ -1,0 +1,12 @@
+[[trackers]]
+url = "ssh://git@example.com"
+remote_branch = "main"
+local = "some/"
+local_branch = "main"
+interval_secs = 15.5
+
+build_cmd = { type = "builtin", name = "backup" }
+
+before_fetch = [
+  { type = "custom", name = "first-custom", cmd = "echo 'hello world'" }
+]

@@ -9,4 +9,4 @@ clap = "4.6.2"
 serde = { version = "1.0.228", features = ["derive"] }
 tokio = { version = "1.52.4", features = ["macros", "process", "rt", "sync", "time"] }
 toml = "1.1.3"
-url = "2.5.8"
+url = { version = "2.5.8", features = ["serde"] }
