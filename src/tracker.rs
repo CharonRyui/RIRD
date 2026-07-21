@@ -259,7 +259,7 @@ impl RepoTracker {
                 self.run_operations().await;
             }
         } else {
-            // TODO: Warning fail to get remote hash here
+            warn!("fail to fetch remote or local repo info")
         }
     }
 
