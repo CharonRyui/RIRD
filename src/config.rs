@@ -96,6 +96,7 @@ mod tests {
         assert_eq!(
             before_fetch_op,
             &RepoOperation::Custom(CustomOperation {
+                shell: None,
                 name: "first-custom".to_string(),
                 cmd: "echo 'hello world'".to_string(),
                 cwd: None

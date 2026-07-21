@@ -8,7 +8,6 @@ use anyhow::{Result, anyhow, bail};
 use serde::Deserialize;
 use tokio::{
     process::Command,
-    runtime::Handle,
     sync::{Mutex, mpsc},
     time::interval,
 };
@@ -34,6 +33,7 @@ pub enum BuiltinOperation {
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 pub struct CustomOperation {
+    pub shell: Option<String>,
     pub name: String,
     pub cmd: String,
     pub cwd: Option<PathBuf>,
@@ -73,25 +73,25 @@ impl RepoOperation {
                 todo!()
             }
             RepoOperation::Custom(custom_operation) => {
-                let mut cmd_parts = custom_operation.cmd.split_whitespace();
-                if let Some(cmd) = cmd_parts.next() {
-                    let output = Command::new(cmd)
-                        .args(cmd_parts)
-                        .stderr(Stdio::piped())
-                        .stdout(Stdio::piped())
-                        .current_dir(
-                            custom_operation
-                                .cwd
-                                .clone()
-                                .unwrap_or_else(|| PathBuf::from(".")),
-                        )
-                        .output()
-                        .await?;
-                    Ok(output)
+                let origin_cmd = custom_operation.cmd.trim();
+                let cwd = if let Some(cwd) = custom_operation.cwd.as_ref() {
+                    cwd.clone()
                 } else {
-                    // TODO: warn empty operation cmd
-                    todo!()
-                }
+                    PathBuf::from(".")
+                };
+                let shell = if let Some(shell) = custom_operation.shell.as_ref() {
+                    shell.clone()
+                } else {
+                    "bash".to_string()
+                };
+                let output = Command::new(shell)
+                    .args(["-c", origin_cmd])
+                    .current_dir(cwd)
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .output()
+                    .await?;
+                Ok(output)
             }
         }
     }
