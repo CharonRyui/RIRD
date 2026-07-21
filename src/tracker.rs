@@ -121,7 +121,7 @@ impl RepoTracker {
         Ok(())
     }
 
-    pub fn new(
+    pub async fn new(
         remote_repo_url: &str,
         remote_branch: &str,
         local_repo_path: &Path,
@@ -138,22 +138,19 @@ impl RepoTracker {
             )?;
         }
 
-        let handle = Handle::current();
         let cloned_remote_repo_url = remote_repo_url.clone();
-        handle.block_on(async move {
-            let (res_local, res_remote) = if local_repo_path.is_dir() {
-                tokio::join!(
-                    Self::check_local_git_branch(local_repo_path, local_branch),
-                    Self::check_remote_git_branch(&cloned_remote_repo_url, remote_branch)
-                )
-            } else {
-                tokio::join!(
-                    Self::clone_to_local(&cloned_remote_repo_url, local_repo_path, local_branch),
-                    Self::check_remote_git_branch(&cloned_remote_repo_url, remote_branch)
-                )
-            };
-            res_local.and(res_remote)
-        })?;
+        let (res_local, res_remote) = if local_repo_path.is_dir() {
+            tokio::join!(
+                Self::check_local_git_branch(local_repo_path, local_branch),
+                Self::check_remote_git_branch(&cloned_remote_repo_url, remote_branch)
+            )
+        } else {
+            tokio::join!(
+                Self::clone_to_local(&cloned_remote_repo_url, local_repo_path, local_branch),
+                Self::check_remote_git_branch(&cloned_remote_repo_url, remote_branch)
+            )
+        };
+        res_local.and(res_remote)?;
 
         let local_branch = local_branch.to_owned();
         let remote_branch = remote_branch.to_owned();

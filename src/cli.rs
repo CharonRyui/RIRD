@@ -3,8 +3,12 @@ use std::path::PathBuf;
 use anyhow::Result;
 
 use clap::Parser;
+use tokio::task::JoinSet;
 
-use crate::{config::RirdConfig, manager::RepoTrackManager, tracker::RepoTracker};
+use crate::{
+    config::{RirdConfig, tracker_from_config},
+    manager::RepoTrackManager,
+};
 
 #[derive(Debug, Parser)]
 pub struct CliArgs {
@@ -17,13 +21,19 @@ pub struct CliArgs {
 
 pub async fn run_cli() -> Result<()> {
     let cmd = CliArgs::parse();
+
     let trackers = {
         let data = tokio::fs::read(cmd.config).await?;
         let config: RirdConfig = toml::from_slice(&data)?;
-        config
-            .trackers
+
+        let mut futures = JoinSet::new();
+        config.trackers.into_iter().for_each(|tracker| {
+            futures.spawn(async move { tracker_from_config(tracker).await });
+        });
+        futures
+            .join_all()
+            .await
             .into_iter()
-            .map(RepoTracker::try_from)
             .collect::<Result<Vec<_>>>()?
     };
 

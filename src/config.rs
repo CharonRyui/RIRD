@@ -1,5 +1,6 @@
 use std::{path::PathBuf, time::Duration};
 
+use anyhow::Result;
 use serde::Deserialize;
 use url::Url;
 
@@ -31,27 +32,24 @@ pub struct TrackerConfig {
     post_build: Vec<RepoOperation>,
 }
 
-impl TryFrom<TrackerConfig> for RepoTracker {
-    type Error = anyhow::Error;
+pub async fn tracker_from_config(config: TrackerConfig) -> Result<RepoTracker> {
+    let interval = Duration::from_secs_f64(config.interval_secs);
+    let mut tracker = RepoTracker::new(
+        config.url.as_str(),
+        &config.remote_branch,
+        &config.local,
+        &config.local_branch,
+        config.auth,
+        interval,
+    )
+    .await?;
 
-    fn try_from(value: TrackerConfig) -> Result<Self, Self::Error> {
-        let interval = Duration::from_secs_f64(value.interval_secs);
-        let mut tracker = Self::new(
-            value.url.as_str(),
-            &value.remote_branch,
-            &value.local,
-            &value.local_branch,
-            value.auth,
-            interval,
-        )?;
+    tracker.set_before_build(config.before_build);
+    tracker.set_before_fetch(config.before_fetch);
+    tracker.set_build_cmd(config.build_cmd);
+    tracker.set_post_build(config.post_build);
 
-        tracker.set_before_build(value.before_build);
-        tracker.set_before_fetch(value.before_fetch);
-        tracker.set_build_cmd(value.build_cmd);
-        tracker.set_post_build(value.post_build);
-
-        Ok(tracker)
-    }
+    Ok(tracker)
 }
 
 #[cfg(test)]
