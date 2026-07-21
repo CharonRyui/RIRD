@@ -91,21 +91,7 @@ impl RepoOperation {
     }
 }
 
-impl RepoAuth {
-    pub fn ssh(key_path: &Path) -> Self {
-        let key_path = key_path.to_path_buf();
-        Self::Ssh { key_path }
-    }
-
-    pub fn access_key(username: Option<String>, password: &String) -> Self {
-        let password = password.to_owned();
-        Self::AccessToken { username, password }
-    }
-}
-
 impl RepoTracker {
-    pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(30);
-
     fn rewrite_remote_url_with_token(url: &Url, username: &str, password: &str) -> Result<Url> {
         let parts: Vec<_> = url.as_str().split_inclusive("://").collect();
         if parts.len() < 2 {
@@ -198,11 +184,8 @@ impl RepoTracker {
         self.before_build = ops;
     }
 
-    pub fn set_build_cmd(&mut self, cmd: &str, cwd: &Path) {
-        let cmd = cmd.to_string();
-        let cwd = Some(cwd.to_path_buf());
-        let name = "__build_stage_builtin_stage".to_string();
-        self.build_cmd = Some(RepoOperation::Custom(CustomOperation { name, cmd, cwd }));
+    pub fn set_build_cmd(&mut self, op: Option<RepoOperation>) {
+        self.build_cmd = op
     }
 
     async fn get_remote_branch_hash(&self) -> Result<String> {

@@ -1,3 +1,4 @@
-pub mod config;
-pub mod manager;
+pub mod cli;
+mod config;
+mod manager;
 mod tracker;

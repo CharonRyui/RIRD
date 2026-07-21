@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use serde::Deserialize;
 use url::Url;
@@ -7,7 +7,7 @@ use crate::tracker::{RepoAuth, RepoOperation, RepoTracker};
 
 #[derive(Debug, Deserialize)]
 pub struct RirdConfig {
-    trackers: Vec<TrackerConfig>,
+    pub trackers: Vec<TrackerConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -31,13 +31,34 @@ pub struct TrackerConfig {
     post_build: Vec<RepoOperation>,
 }
 
+impl TryFrom<TrackerConfig> for RepoTracker {
+    type Error = anyhow::Error;
+
+    fn try_from(value: TrackerConfig) -> Result<Self, Self::Error> {
+        let interval = Duration::from_secs_f64(value.interval_secs);
+        let mut tracker = Self::new(
+            value.url.as_str(),
+            &value.remote_branch,
+            &value.local,
+            &value.local_branch,
+            value.auth,
+            interval,
+        )?;
+
+        tracker.set_before_build(value.before_build);
+        tracker.set_before_fetch(value.before_fetch);
+        tracker.set_build_cmd(value.build_cmd);
+        tracker.set_post_build(value.post_build);
+
+        Ok(tracker)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use crate::{
-        config::{RirdConfig, TrackerConfig},
-        tracker::{BuiltinOperation::Backup, CustomOperation, RepoOperation},
+        config::RirdConfig,
+        tracker::{BuiltinOperation::Backup, CustomOperation, RepoAuth, RepoOperation},
     };
 
     #[test]
@@ -63,6 +84,13 @@ mod tests {
         let config = &trackers[0];
         assert_eq!(&config.local_branch, "main");
         assert_eq!(&config.remote_branch, "main");
+        assert_eq!(
+            config.auth,
+            Some(RepoAuth::AccessToken {
+                username: Some("test".to_string()),
+                password: "test-password".to_string()
+            })
+        );
         assert_eq!(config.url.as_str(), "ssh://git@example.com");
         assert_eq!(config.build_cmd, Some(RepoOperation::Builtin(Backup)));
         assert_eq!(config.before_fetch.len(), 1);
