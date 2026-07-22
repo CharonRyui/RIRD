@@ -90,8 +90,8 @@ impl RepoOperation {
                         (from.display().to_string(), to.display().to_string())
                     };
 
-                    let output = Command::new("cp")
-                        .args(["-r", &from, &to])
+                    let output = Command::new("bash")
+                        .args(["-c", "cp", "-r", &from, &to])
                         .stdout(Stdio::piped())
                         .stderr(Stdio::piped())
                         .output()
