@@ -72,7 +72,7 @@ pub struct RepoTracker {
 
 impl RepoOperation {
     async fn execute(&self) -> Result<Output> {
-        match self {
+        let output = match self {
             RepoOperation::Builtin(builtin_operation) => match builtin_operation {
                 BuiltinOperation::Backup { from, to } => {
                     if !from.exists() {
@@ -96,7 +96,7 @@ impl RepoOperation {
                         .stderr(Stdio::piped())
                         .output()
                         .await?;
-                    Ok(output)
+                    output
                 }
             },
             RepoOperation::Custom(custom_operation) => {
@@ -118,9 +118,17 @@ impl RepoOperation {
                     .stderr(Stdio::piped())
                     .output()
                     .await?;
-                Ok(output)
+                output
             }
+        };
+        if !output.status.success() {
+            bail!(
+                "operation exit with status {}, stderr:\n{}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr)
+            );
         }
+        return Ok(output);
     }
 }
 
