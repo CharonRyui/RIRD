@@ -12,7 +12,6 @@ use tokio::{
     sync::{Mutex, mpsc},
     time::interval,
 };
-use tracing::warn;
 use url::Url;
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -264,51 +263,39 @@ impl RepoTracker {
         Ok(hash_part)
     }
 
-    async fn run_operations(&self) {
+    async fn run_operations(&self) -> Result<()> {
         for op in &self.before_fetch {
-            let res = op.execute().await;
-            warn_execution_error_if_fail(&res);
+            op.execute().await?;
         }
         *self.track_stage.lock().await = RepoTrackStage::Fetching;
-        if let Ok(_) = self
-            .run_git_fetch_cmd(&[self.remote_repo_url.as_str(), &self.remote_branch])
-            .await
-            && let Ok(_) = self.run_git_hard_reset_cmd(&["FETCH_HEAD"]).await
-        {
-            for op in &self.before_build {
-                let res = op.execute().await;
-                warn_execution_error_if_fail(&res);
-            }
-            *self.track_stage.lock().await = RepoTrackStage::Building;
-            if let Some(build_op) = &self.build_cmd {
-                let res = build_op.execute().await;
-                warn_execution_error_if_fail(&res);
-
-                if let Ok(output) = res
-                    && output.status.success()
-                {
-                    for op in &self.post_build {
-                        let res = op.execute().await;
-                        warn_execution_error_if_fail(&res);
-                    }
-                }
-            }
-            *self.track_stage.lock().await = RepoTrackStage::Polling;
-        } else {
-            warn!("fail to fetch remote repository");
+        self.run_git_fetch_cmd(&[self.remote_repo_url.as_str(), &self.remote_branch])
+            .await?;
+        self.run_git_hard_reset_cmd(&["FETCH_HEAD"]).await?;
+        for op in &self.before_build {
+            op.execute().await?;
         }
+        *self.track_stage.lock().await = RepoTrackStage::Building;
+        if let Some(build_op) = &self.build_cmd {
+            build_op.execute().await?;
+            for op in &self.post_build {
+                op.execute().await?;
+            }
+        }
+        *self.track_stage.lock().await = RepoTrackStage::Polling;
+        Ok(())
     }
 
-    pub async fn poll_once(&self) {
+    pub async fn poll_once(&self) -> Result<()> {
         if let (Ok(remote_hash), Ok(local_hash)) =
             tokio::join!(self.get_remote_branch_hash(), self.get_local_branch_hash())
         {
             if remote_hash != local_hash {
-                self.run_operations().await;
+                self.run_operations().await?;
             }
         } else {
-            warn!("fail to fetch remote or local repo info")
+            bail!("fail to fetch remote or local repo info")
         }
+        Ok(())
     }
 
     async fn run_local_git_cmd(&self, args: &[&str]) -> Result<Output> {
@@ -411,19 +398,5 @@ impl RepoTracker {
             ticker.tick().await;
             tx.send(id).await?;
         }
-    }
-}
-
-fn warn_execution_error_if_fail(res: &Result<Output>) {
-    if let Ok(output) = res {
-        if !output.status.success() {
-            warn!(
-                "execute return error code {}, stderr:\n{}",
-                output.status,
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
-    } else {
-        warn!("fail to execute: {:?}", res);
     }
 }

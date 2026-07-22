@@ -154,7 +154,7 @@ async fn polls_remote_changes_resets_local_checkout_and_runs_hooks_in_order() {
     write_and_commit(&fixture.source, "version.txt", "two\n", "update version");
     git(&fixture.source, ["push", "origin", "main"]);
 
-    tracker.poll_once().await;
+    tracker.poll_once().await.unwrap();
 
     assert_eq!(
         fs::read_to_string(local.join("version.txt")).expect("read synchronized file"),

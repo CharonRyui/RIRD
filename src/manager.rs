@@ -1,6 +1,7 @@
 use anyhow::Result;
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::mpsc;
+use tracing::warn;
 
 use crate::tracker::RepoTracker;
 
@@ -20,7 +21,7 @@ impl RepoTrackManager {
 
     pub async fn run_once(&self) -> Result<()> {
         for tracker in self.trackers.values() {
-            tracker.poll_once().await;
+            tracker.poll_once().await?;
         }
         Ok(())
     }
@@ -36,7 +37,9 @@ impl RepoTrackManager {
 
         while let Some(id) = rx.recv().await {
             let tracker = self.trackers.get(&id).unwrap();
-            tracker.poll_once().await;
+            if let Err(err) = tracker.poll_once().await {
+                warn!("fail to poll repository: {:?}", err)
+            }
         }
         Ok(())
     }
