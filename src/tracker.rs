@@ -91,13 +91,12 @@ impl RepoOperation {
                     };
 
                     let cp_cmd = format!("cp -r {} {}", from, to);
-                    let output = Command::new("bash")
+                    Command::new("bash")
                         .args(["-c", &cp_cmd])
                         .stdout(Stdio::piped())
                         .stderr(Stdio::piped())
                         .output()
-                        .await?;
-                    output
+                        .await?
                 }
             },
             RepoOperation::Custom(custom_operation) => {
@@ -112,14 +111,13 @@ impl RepoOperation {
                 } else {
                     "bash".to_string()
                 };
-                let output = Command::new(shell)
+                Command::new(shell)
                     .args(["-c", origin_cmd])
                     .current_dir(cwd)
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped())
                     .output()
-                    .await?;
-                output
+                    .await?
             }
         };
         if !output.status.success() {
@@ -129,7 +127,7 @@ impl RepoOperation {
                 String::from_utf8_lossy(&output.stderr)
             );
         }
-        return Ok(output);
+        Ok(output)
     }
 }
 
@@ -305,11 +303,11 @@ impl RepoTracker {
         if let (Ok(remote_hash), Ok(local_hash)) =
             tokio::join!(self.get_remote_branch_hash(), self.get_local_branch_hash())
         {
-            if remote_hash != local_hash {
-                if let Err(err) = self.run_operations().await {
-                    *self.track_stage.lock().await = RepoTrackStage::Polling;
-                    return Err(err);
-                }
+            if remote_hash != local_hash
+                && let Err(err) = self.run_operations().await
+            {
+                *self.track_stage.lock().await = RepoTrackStage::Polling;
+                return Err(err);
             }
         } else {
             bail!("fail to fetch remote or local repo info")
