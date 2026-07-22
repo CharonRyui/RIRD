@@ -277,7 +277,9 @@ impl RepoTracker {
                 let res = build_op.execute().await;
                 warn_execution_error_if_fail(&res);
 
-                if let Ok(_) = res {
+                if let Ok(output) = res
+                    && output.status.success()
+                {
                     for op in &self.post_build {
                         let res = op.execute().await;
                         warn_execution_error_if_fail(&res);
