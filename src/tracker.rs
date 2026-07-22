@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     process::{Output, Stdio},
     time::Duration,
@@ -60,6 +61,8 @@ pub struct RepoTracker {
     local_repo_path: PathBuf,
     local_branch: String,
 
+    auth_envs: HashMap<&'static str, String>,
+
     track_stage: Mutex<RepoTrackStage>,
     before_fetch: Vec<RepoOperation>,
     build_cmd: Option<RepoOperation>,
@@ -99,22 +102,14 @@ impl RepoOperation {
 }
 
 impl RepoTracker {
-    fn rewrite_remote_url_with_token(url: &Url, username: &str, password: &str) -> Result<Url> {
-        let parts: Vec<_> = url.as_str().split_inclusive("://").collect();
-        if parts.len() < 2 {
-            bail!("access token via invalid protocol");
-        }
-
-        let token_str = format!("{}:{}", username, password);
-        let new_url = format!("{}{}{}", parts[0], token_str, parts[1..].join(""));
-        let new_url = new_url.parse().unwrap();
-
-        Ok(new_url)
-    }
-
-    async fn check_remote_git_branch(url: &Url, branch: &str) -> Result<()> {
+    async fn check_remote_git_branch(
+        url: &Url,
+        branch: &str,
+        auth_envs: &HashMap<&'static str, String>,
+    ) -> Result<()> {
         let cmd = Command::new("git")
             .stderr(Stdio::piped())
+            .envs(auth_envs)
             .args(["ls-remote", url.as_str(), branch])
             .spawn()?;
         let output = cmd.wait_with_output().await?;
@@ -128,6 +123,30 @@ impl RepoTracker {
         Ok(())
     }
 
+    async fn build_auth_envs(auth: Option<RepoAuth>) -> Result<HashMap<&'static str, String>> {
+        let mut envs = HashMap::new();
+        if let Some(auth) = auth {
+            match auth {
+                RepoAuth::Ssh { key_path } => {
+                    let ssh_command = format!(
+                        "ssh -i \"{}\" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes",
+                        key_path.display()
+                    );
+                    envs.insert("GIT_SSH_COMMAND", ssh_command);
+                }
+                RepoAuth::AccessToken { username, password } => {
+                    envs.insert(
+                        "APP_GIT_AUTH_USERNAME",
+                        username.unwrap_or_else(|| "x-access-token".to_string()),
+                    );
+                    envs.insert("APP_GIT_AUTH_PASSWORD", password.to_string());
+                    envs.insert("GIT_TERMINAL_PROMPT", "0".to_string());
+                }
+            }
+        }
+        Ok(envs)
+    }
+
     pub async fn new(
         remote_repo_url: &str,
         remote_branch: &str,
@@ -136,25 +155,24 @@ impl RepoTracker {
         remote_repo_auth: Option<RepoAuth>,
         interval: Duration,
     ) -> Result<Self> {
-        let mut remote_repo_url = Url::parse(remote_repo_url)?;
-        if let Some(RepoAuth::AccessToken { username, password }) = &remote_repo_auth {
-            remote_repo_url = Self::rewrite_remote_url_with_token(
-                &remote_repo_url,
-                username.as_ref().map_or_else(|| "_", |s| s.as_str()),
-                password,
-            )?;
-        }
+        let remote_repo_url = Url::parse(remote_repo_url)?;
+        let auth_envs = Self::build_auth_envs(remote_repo_auth).await?;
 
         let cloned_remote_repo_url = remote_repo_url.clone();
         let (res_local, res_remote) = if local_repo_path.is_dir() {
             tokio::join!(
-                Self::check_local_git_branch(local_repo_path, local_branch),
-                Self::check_remote_git_branch(&cloned_remote_repo_url, remote_branch)
+                Self::check_local_git_branch(local_repo_path, local_branch, &auth_envs),
+                Self::check_remote_git_branch(&cloned_remote_repo_url, remote_branch, &auth_envs)
             )
         } else {
             tokio::join!(
-                Self::clone_to_local(&cloned_remote_repo_url, local_repo_path, local_branch),
-                Self::check_remote_git_branch(&cloned_remote_repo_url, remote_branch)
+                Self::clone_to_local(
+                    &cloned_remote_repo_url,
+                    local_repo_path,
+                    local_branch,
+                    &auth_envs
+                ),
+                Self::check_remote_git_branch(&cloned_remote_repo_url, remote_branch, &auth_envs)
             )
         };
         res_local.and(res_remote)?;
@@ -162,7 +180,9 @@ impl RepoTracker {
         let local_branch = local_branch.to_owned();
         let remote_branch = remote_branch.to_owned();
         let local_repo_path = local_repo_path.to_path_buf();
+
         Ok(Self {
+            auth_envs,
             remote_repo_url,
             remote_branch,
             local_repo_path,
@@ -268,6 +288,7 @@ impl RepoTracker {
 
     async fn run_local_git_cmd(&self, args: &[&str]) -> Result<Output> {
         let output = Command::new("git")
+            .envs(&self.auth_envs)
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -310,6 +331,7 @@ impl RepoTracker {
         remote_repo_url: &Url,
         local_repo_path: &Path,
         local_branch: &str,
+        auth_envs: &HashMap<&'static str, String>,
     ) -> Result<()> {
         let output = Command::new("git")
             .args([
@@ -319,6 +341,7 @@ impl RepoTracker {
                 remote_repo_url.as_str(),
                 &local_repo_path.to_string_lossy(),
             ])
+            .envs(auth_envs)
             .stderr(Stdio::piped())
             .output()
             .await?;
@@ -328,10 +351,15 @@ impl RepoTracker {
         Ok(())
     }
 
-    async fn check_local_git_branch(local_repo_path: &Path, local_branch: &str) -> Result<()> {
+    async fn check_local_git_branch(
+        local_repo_path: &Path,
+        local_branch: &str,
+        auth_envs: &HashMap<&'static str, String>,
+    ) -> Result<()> {
         let output = Command::new("git")
             .current_dir(local_repo_path)
             .stderr(Stdio::piped())
+            .envs(auth_envs)
             .args([
                 "show-ref",
                 "--verify",
