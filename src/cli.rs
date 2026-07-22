@@ -10,6 +10,7 @@ use tokio::task::JoinSet;
 
 use crate::{
     config::{RirdConfig, tracker_from_config},
+    logging,
     manager::RepoTrackManager,
 };
 
@@ -81,10 +82,12 @@ pub async fn run_cli() -> Result<()> {
 
     match cmd.command {
         CliCommand::Run(run_args) => {
+            let _guard = logging::init_tracing();
             let manager = init_manager(&run_args.config).await?;
             manager.run_once().await?;
         }
         CliCommand::Daemon(daemon_args) => {
+            let _guard = logging::init_tracing();
             let manager = init_manager(&daemon_args.config).await?;
             manager.run_once().await?;
             manager.run().await?;
