@@ -23,9 +23,9 @@ pub struct CliArgs {
 }
 
 fn handle_git_ask_pass(prompt: &str) -> Result<()> {
-    if prompt.to_lowercase().contains("password") {
+    if prompt.to_lowercase().contains("username") {
         println!("{}", env::var("APP_GIT_AUTH_USERNAME")?);
-    } else if prompt.to_lowercase().contains("username") {
+    } else if prompt.to_lowercase().contains("password") {
         println!("{}", env::var("APP_GIT_AUTH_PASSWORD")?);
     }
     Ok(())
