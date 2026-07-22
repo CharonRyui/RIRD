@@ -297,7 +297,10 @@ impl RepoTracker {
             tokio::join!(self.get_remote_branch_hash(), self.get_local_branch_hash())
         {
             if remote_hash != local_hash {
-                self.run_operations().await?;
+                if let Err(err) = self.run_operations().await {
+                    *self.track_stage.lock().await = RepoTrackStage::Polling;
+                    return Err(err);
+                }
             }
         } else {
             bail!("fail to fetch remote or local repo info")
