@@ -5,7 +5,7 @@ local = "some/"
 local_branch = "main"
 interval_secs = 15.5
 
-build_cmd = { type = "builtin", name = "backup" }
+build_cmd = { type = "builtin", name = "backup", from = "test/from", to = "test/to" }
 
 before_fetch = [
   { type = "custom", name = "first-custom", cmd = "echo 'hello world'" }
