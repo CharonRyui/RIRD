@@ -78,21 +78,18 @@ impl RepoOperation {
                     if !from.exists() {
                         bail!("fail to backup, origin path doesn't exist")
                     }
-                    let (from, to) = if from.is_dir() {
-                        if !to.exists() {
-                            tokio::fs::create_dir_all(to).await?;
-                        }
-                        (
-                            format!("{}/*", from.display()),
-                            format!("{}/", to.display()),
-                        )
+                    let source = if from.is_dir() {
+                        tokio::fs::create_dir_all(to).await?;
+                        from.join(".")
                     } else {
-                        (from.display().to_string(), to.display().to_string())
+                        from.clone()
                     };
 
-                    let cp_cmd = format!("cp -r {} {}", from, to);
-                    Command::new("bash")
-                        .args(["-c", &cp_cmd])
+                    Command::new("cp")
+                        .arg("-a")
+                        .arg("--")
+                        .arg(source)
+                        .arg(to)
                         .stdout(Stdio::piped())
                         .stderr(Stdio::piped())
                         .output()

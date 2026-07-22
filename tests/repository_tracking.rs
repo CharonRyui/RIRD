@@ -5,7 +5,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use rird::tracker::{CustomOperation, RepoOperation, RepoTracker};
+use rird::tracker::{BuiltinOperation, CustomOperation, RepoOperation, RepoTracker};
 use url::Url;
 
 struct TestRepository {
@@ -164,4 +164,84 @@ async fn polls_remote_changes_resets_local_checkout_and_runs_hooks_in_order() {
         fs::read_to_string(local.join("hooks.log")).expect("read hook log"),
         "before-fetch\nbefore-build\nbuild\npost-build\n"
     );
+}
+
+#[tokio::test]
+async fn backup_copies_all_directory_contents_with_literal_paths() {
+    let fixture = TestRepository::new();
+    let local = fixture.root.join("local");
+    let source = fixture.root.join("backup source [literal]");
+    let destination = fixture.root.join("backup destination");
+    fs::create_dir_all(source.join("nested/empty")).expect("create backup source");
+    fs::write(source.join("visible.txt"), "visible\n").expect("write visible backup file");
+    fs::write(source.join(".hidden"), "hidden\n").expect("write hidden backup file");
+    fs::write(source.join("nested/value.txt"), "nested\n").expect("write nested backup file");
+
+    let mut tracker = RepoTracker::new(
+        &fixture.remote_url(),
+        "main",
+        &local,
+        "main",
+        None,
+        Duration::from_secs(60),
+    )
+    .await
+    .expect("configure tracker");
+    tracker.set_build_cmd(Some(RepoOperation::Builtin(BuiltinOperation::Backup {
+        from: source,
+        to: destination.clone(),
+    })));
+
+    write_and_commit(&fixture.source, "version.txt", "two\n", "trigger backup");
+    git(&fixture.source, ["push", "origin", "main"]);
+
+    tracker.poll_once().await.expect("run backup");
+
+    assert_eq!(
+        fs::read_to_string(destination.join("visible.txt")).expect("read visible backup file"),
+        "visible\n"
+    );
+    assert_eq!(
+        fs::read_to_string(destination.join(".hidden")).expect("read hidden backup file"),
+        "hidden\n"
+    );
+    assert_eq!(
+        fs::read_to_string(destination.join("nested/value.txt")).expect("read nested backup file"),
+        "nested\n"
+    );
+    assert!(destination.join("nested/empty").is_dir());
+}
+
+#[tokio::test]
+async fn backup_failure_is_reported_and_blocks_post_build_hooks() {
+    let fixture = TestRepository::new();
+    let local = fixture.root.join("local");
+    let mut tracker = RepoTracker::new(
+        &fixture.remote_url(),
+        "main",
+        &local,
+        "main",
+        None,
+        Duration::from_secs(60),
+    )
+    .await
+    .expect("configure tracker");
+    tracker.set_build_cmd(Some(RepoOperation::Builtin(BuiltinOperation::Backup {
+        from: fixture.root.join("missing source"),
+        to: fixture.root.join("backup destination"),
+    })));
+    tracker.set_post_build(vec![operation("post-build", &local)]);
+
+    write_and_commit(
+        &fixture.source,
+        "version.txt",
+        "two\n",
+        "trigger failed backup",
+    );
+    git(&fixture.source, ["push", "origin", "main"]);
+
+    let error = tracker.poll_once().await.expect_err("backup should fail");
+
+    assert!(error.to_string().contains("origin path doesn't exist"));
+    assert!(!local.join("hooks.log").exists());
 }
