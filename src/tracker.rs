@@ -164,8 +164,10 @@ impl RepoTracker {
                     );
                     envs.insert("APP_GIT_AUTH_PASSWORD", password.to_string());
                     envs.insert("GIT_TERMINAL_PROMPT", "0".to_string());
-                    let ask_pass_exec =
-                        format!("{} --internal_git_ask_pass", current_exe()?.display());
+                    let ask_pass_exec = format!(
+                        "{} internal_git_ask_pass --prompt",
+                        current_exe()?.display()
+                    );
                     envs.insert("GIT_ASKPASS", ask_pass_exec);
                     envs.insert("GIT_ASKPASS_REQUIRE", "force".to_string());
                 }

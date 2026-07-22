@@ -1,8 +1,11 @@
-use std::{env, path::PathBuf};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 
 use anyhow::Result;
 
-use clap::Parser;
+use clap::{Args, Parser, Subcommand};
 use tokio::task::JoinSet;
 
 use crate::{
@@ -11,15 +14,37 @@ use crate::{
 };
 
 #[derive(Debug, Parser)]
-pub struct CliArgs {
-    #[arg(long, short)]
-    config: PathBuf,
-
-    #[arg(long)]
-    once: bool,
+struct CliArgs {
+    #[command(subcommand)]
+    command: CliCommand,
 
     #[arg(hide = true, long)]
     internal_git_ask_pass: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+enum CliCommand {
+    Run(RunArgs),
+    Daemon(DaemonArgs),
+    InternalGitAskPass(InternalGitAskPassArgs),
+}
+
+#[derive(Debug, Args)]
+struct RunArgs {
+    #[arg(long, short)]
+    config: PathBuf,
+}
+
+#[derive(Debug, Args)]
+struct InternalGitAskPassArgs {
+    #[arg(long, short)]
+    prompt: String,
+}
+
+#[derive(Debug, Args)]
+struct DaemonArgs {
+    #[arg(long, short)]
+    config: PathBuf,
 }
 
 fn handle_git_ask_pass(prompt: &str) -> Result<()> {
@@ -31,16 +56,9 @@ fn handle_git_ask_pass(prompt: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn run_cli() -> Result<()> {
-    let cmd = CliArgs::parse();
-
-    if let Some(prompt) = cmd.internal_git_ask_pass {
-        handle_git_ask_pass(&prompt)?;
-        return Ok(());
-    }
-
+async fn init_manager(config: &Path) -> Result<RepoTrackManager> {
     let trackers = {
-        let data = tokio::fs::read(cmd.config).await?;
+        let data = tokio::fs::read(config).await?;
         let config: RirdConfig = toml::from_slice(&data)?;
 
         let mut futures = JoinSet::new();
@@ -55,11 +73,26 @@ pub async fn run_cli() -> Result<()> {
     };
 
     let manager = RepoTrackManager::new(trackers);
-    manager.run_once().await?;
+    Ok(manager)
+}
 
-    if !cmd.once {
-        manager.run().await?;
+pub async fn run_cli() -> Result<()> {
+    let cmd = CliArgs::parse();
+
+    match cmd.command {
+        CliCommand::Run(run_args) => {
+            let manager = init_manager(&run_args.config).await?;
+            manager.run_once().await?;
+        }
+        CliCommand::Daemon(daemon_args) => {
+            let manager = init_manager(&daemon_args.config).await?;
+            manager.run_once().await?;
+            manager.run().await?;
+        }
+        CliCommand::InternalGitAskPass(internal_git_ask_pass_args) => {
+            let prompt = internal_git_ask_pass_args.prompt;
+            handle_git_ask_pass(&prompt)?;
+        }
     }
-
     Ok(())
 }
