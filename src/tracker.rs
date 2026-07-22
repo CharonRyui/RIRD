@@ -30,7 +30,7 @@ pub enum RepoAuth {
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum BuiltinOperation {
-    Backup,
+    Backup { from: PathBuf, to: PathBuf },
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -73,9 +73,25 @@ pub struct RepoTracker {
 impl RepoOperation {
     async fn execute(&self) -> Result<Output> {
         match self {
-            RepoOperation::Builtin(builtin_operation) => {
-                todo!()
-            }
+            RepoOperation::Builtin(builtin_operation) => match builtin_operation {
+                BuiltinOperation::Backup { from, to } => {
+                    if !from.exists() {
+                        bail!("fail to backup, origin path doesn't exist")
+                    }
+                    if from.is_dir() && !to.exists() {
+                        tokio::fs::create_dir_all(to).await?;
+                    }
+
+                    let output = Command::new("cp")
+                        .arg("-r")
+                        .args([from.display().to_string(), to.display().to_string()])
+                        .stdout(Stdio::piped())
+                        .stderr(Stdio::piped())
+                        .output()
+                        .await?;
+                    Ok(output)
+                }
+            },
             RepoOperation::Custom(custom_operation) => {
                 let origin_cmd = custom_operation.cmd.trim();
                 let cwd = if let Some(cwd) = custom_operation.cwd.as_ref() {

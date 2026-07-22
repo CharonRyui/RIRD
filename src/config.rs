@@ -54,6 +54,8 @@ pub async fn tracker_from_config(config: TrackerConfig) -> Result<RepoTracker> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use crate::{
         config::RirdConfig,
         tracker::{BuiltinOperation::Backup, CustomOperation, RepoAuth, RepoOperation},
@@ -70,7 +72,7 @@ mod tests {
 
         auth = { type = "access_token", username = "test", password = "test-password" }
 
-        build_cmd = { type = "builtin", name = "backup" }
+        build_cmd = { type = "builtin", name = "backup", from = "test/from", to = "test/to" }
 
         before_fetch = [
         { type = "custom", name = "first-custom", cmd = "echo 'hello world'" }
@@ -90,7 +92,13 @@ mod tests {
             })
         );
         assert_eq!(config.url.as_str(), "ssh://git@example.com");
-        assert_eq!(config.build_cmd, Some(RepoOperation::Builtin(Backup)));
+        assert_eq!(
+            config.build_cmd,
+            Some(RepoOperation::Builtin(Backup {
+                from: PathBuf::from("test/from"),
+                to: PathBuf::from("test/to")
+            }))
+        );
         assert_eq!(config.before_fetch.len(), 1);
         let before_fetch_op = &config.before_fetch[0];
         assert_eq!(
